@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1e2127">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Merch Stand</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1e2127; --tile: #2a2e36; --tile-hi: #353a44;
+    --text: #f2f2f2; --dim: #9aa0aa; --accent: #ffcc33; --good: #4cd17a; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; height: 100dvh; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; }
+  button { touch-action: manipulation; font-family: inherit; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); }
+  header h1 { margin: 0; font-size: 20px; flex: 1; }
+  #status { font-size: 12px; color: var(--dim); }
+  #status.warn { color: var(--accent); }
+  header button { background: var(--tile); color: var(--text); border: 0; border-radius: 8px;
+    padding: 8px 12px; font-size: 14px; cursor: pointer; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #items { flex: 1; overflow-y: auto; padding: 14px; display: grid; gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-content: start; }
+  .item { position: relative; border: 0; border-radius: 14px; background: var(--tile); color: var(--text);
+    min-height: 110px; padding: 14px; text-align: left; cursor: pointer; user-select: none;
+    display: flex; flex-direction: column; justify-content: space-between; transition: transform .08s, background .15s; }
+  .item:active { transform: scale(.96); background: var(--tile-hi); }
+  .item .name { font-size: 20px; font-weight: 700; line-height: 1.15; }
+  .item .price { font-size: 18px; color: var(--accent); font-weight: 600; }
+  .item .badge { position: absolute; top: -6px; right: -6px; background: var(--accent); color: #000;
+    font-weight: 800; font-size: 16px; min-width: 30px; height: 30px; border-radius: 15px;
+    display: none; align-items: center; justify-content: center; padding: 0 8px; }
+  .item.in-cart .badge { display: flex; }
+  .item.flash { background: var(--tile-hi); }
+
+  #cart { width: 340px; background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  #lines { flex: 1; overflow-y: auto; padding: 10px 14px; }
+  .empty { color: var(--dim); text-align: center; margin-top: 30px; }
+  .line { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #2c3038; }
+  .line .info { flex: 1; min-width: 0; }
+  .line .lname { font-weight: 600; font-size: 16px; }
+  .line .deal { font-size: 12px; color: var(--good); }
+  .line .amt { text-align: right; font-variant-numeric: tabular-nums; }
+  .line .was { font-size: 12px; color: var(--dim); text-decoration: line-through; display: block; }
+  .qty { display: flex; align-items: center; gap: 6px; }
+  .qty button { width: 34px; height: 34px; border-radius: 17px; border: 0; background: var(--tile);
+    color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
+  .qty span { min-width: 18px; text-align: center; font-weight: 700; }
+
+  #totals { padding: 12px 14px; border-top: 1px solid #2c3038; font-variant-numeric: tabular-nums; }
+  .row { display: flex; justify-content: space-between; padding: 3px 0; }
+  .row.save { color: var(--good); }
+  .row.total { font-size: 30px; font-weight: 800; margin-top: 6px; }
+  #clear { margin: 0 14px 14px; padding: 16px; font-size: 18px; font-weight: 700; border: 0;
+    border-radius: 12px; background: var(--accent); color: #000; cursor: pointer; }
+  #clear.undo { background: var(--tile-hi); color: var(--text); }
+
+  /* Order bar + scrim: phones only */
+  #bar { display: none; width: 100%; border: 0; background: none; color: var(--text); cursor: pointer;
+    align-items: center; gap: 10px; padding: 14px 16px 12px; text-align: left; }
+  #bar-info { flex: 1; font-size: 15px; color: var(--dim); }
+  #bar-info b { color: var(--good); font-weight: 600; }
+  #bar-total { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .chev { font-size: 14px; color: var(--dim); transition: transform .2s; }
+  #scrim { display: none; }
+
+  /* Phones: full-screen buttons, order pinned to the bottom, tap the bar to see the order */
+  @media (max-width: 720px) {
+    header { padding: calc(8px + env(safe-area-inset-top)) 12px 8px; gap: 8px; }
+    header h1 { font-size: 17px; flex: none; }
+    #status { flex: 1; text-align: right; font-size: 11px; line-height: 1.2; }
+    header button { padding: 8px 10px; }
+    main { display: block; overflow: hidden; }
+    #items { height: 100%; grid-template-columns: repeat(2, 1fr); gap: 10px;
+      padding: 10px 10px calc(150px + env(safe-area-inset-bottom)); }
+    .item { min-height: 100px; padding: 12px; }
+    .item .name { font-size: 19px; }
+    #cart { position: fixed; left: 0; right: 0; bottom: 0; width: auto; z-index: 5; max-height: 85dvh;
+      border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgba(0,0,0,.55);
+      padding-bottom: env(safe-area-inset-bottom); }
+    #bar { display: flex; }
+    #cart:not(.open) #lines, #cart:not(.open) #totals { display: none; }
+    #cart.open .chev { transform: rotate(180deg); }
+    #lines { padding-top: 0; }
+    .row.total { display: none; }          /* the bar already shows the total */
+    #totals:empty { display: none; }
+    .qty button { width: 40px; height: 40px; border-radius: 20px; font-size: 22px; }
+    #clear { margin: 4px 12px 12px; padding: 18px; }
+    #scrim { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 4; }
+    #cart.open ~ #scrim { display: block; }
+  }
+  /* Phones sideways: slimmer side cart */
+  @media (max-height: 500px) and (min-width: 721px) {
+    #cart { width: 280px; }
+    .item { min-height: 80px; }
+    .row.total { font-size: 24px; }
+    #clear { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Merch Stand</h1>
+  <span id="status">Loading…</span>
+  <button id="reload" title="Reload prices from the sheet">↻ Prices</button>
+</header>
+<main>
+  <section id="items"></section>
+  <aside id="cart">
+    <button id="bar"><span id="bar-info"></span><span id="bar-total"></span><span class="chev">▲</span></button>
+    <div id="lines"></div>
+    <div id="totals"></div>
+    <button id="clear">New Order</button>
+  </aside>
+  <div id="scrim"></div>
+</main>
+
+<script>
+/* =====================================================================
+   SETUP — your sheet's "Publish to web" link (File → Share → Publish to web).
+   Paste the link you got there; only the part up to /pub is used.
+   Tab numbers: open the tab in the sheet and copy the number after
+   "gid=" in the address bar. Items is usually 0.
+   ===================================================================== */
+const SHEET_LINK = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSeRjNKzKaOWKPPlxbir0GGtbukTC5R-o0vnZVTdkatyGPOLz0KZQvHuyfWB3DjzI4Ej7tPDoxxbQfI/pub?output=csv";
+const ITEMS_GID  = "0";
+const DEALS_GID  = "595708039";
+
+/* Used only until a sheet is connected (or if it can't be reached and
+   nothing has been saved yet). Mirrors the sheet you paste in. */
+const DEFAULT_ITEMS = [
+  { name: "Wings",       price: 1000, category: "Food" },
+  { name: "Pizza",       price: 2000, category: "Food" },
+  { name: "Breadsticks", price: 1500, category: "Food" },
+  { name: "Soda",        price: 500,  category: "Drink" },
+  { name: "Ice Cream",   price: 200,  category: "Dessert" },
+];
+const DEFAULT_DEALS = [
+  { name: "Wings Deal", trigger: "Wings", pct: 0.5, applies: ["all"], except: ["soda", "ice cream"], max: 0 },
+];
+
+let ITEMS = DEFAULT_ITEMS, DEALS = DEFAULT_DEALS;
+let cart = {};   // item name -> qty
+
+/* ---------- Loading from the sheet ---------- */
+function csvURL(gid) {
+  // t= stops the phone from reusing an old copy, so Reload Prices really re-fetches
+  return `${SHEET_LINK.split("/pub")[0]}/pub?gid=${gid}&single=true&output=csv&t=${Date.now()}`;
+}
+function parseCSV(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const head = (rows.shift() || []).map(h => h.trim().toLowerCase());
+  return rows.filter(r => r.some(v => v.trim()))
+             .map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || "").trim()])));
+}
+const col  = (row, ...names) => { for (const n of names) if (row[n] !== undefined) return row[n]; return ""; };
+const isOn = v => !/^(no|n|false|off|0|hide)$/i.test(v.trim());
+const list = v => v.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+const cents = v => Math.round(parseFloat(String(v).replace(/[^0-9.\-]/g, "")) * 100) || 0;
+function pct(v) {
+  let n = parseFloat(String(v).replace(/[^0-9.]/g, ""));
+  if (isNaN(n)) return 0;
+  if (String(v).includes("%") || n > 1) n /= 100;
+  return Math.min(Math.max(n, 0), 1);
+}
+
+async function loadSheet() {
+  if (!SHEET_LINK) { setStatus("Demo prices — no sheet connected", true); return; }
+  setStatus("Loading prices…");
+  try {
+    const [iRes, dRes] = await Promise.all([fetch(csvURL(ITEMS_GID), { cache: "no-store" }), fetch(csvURL(DEALS_GID), { cache: "no-store" })]);
+    if (!iRes.ok) throw new Error("Items tab " + iRes.status);
+    const items = parseCSV(await iRes.text())
+      .filter(r => col(r, "item") && isOn(col(r, "show")))
+      .map(r => ({ name: col(r, "item"), price: cents(col(r, "price")), category: col(r, "category") }));
+    if (!items.length) throw new Error("no items found");
+    const deals = dRes.ok ? parseCSV(await dRes.text())
+      .filter(r => col(r, "when they buy") && isOn(col(r, "on")))
+      .map(r => ({
+        name: col(r, "deal name") || "Deal",
+        trigger: col(r, "when they buy"),
+        pct: pct(col(r, "discount")),
+        applies: list(col(r, "applies to")),
+        except: list(col(r, "except")),
+        max: parseInt(col(r, "max per trigger")) || 0,
+      })) : [];
+    ITEMS = items; DEALS = deals;
+    try { localStorage.setItem("merch-prices", JSON.stringify({ items, deals, at: Date.now() })); } catch (_) {}
+    setStatus("Live prices · " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+  } catch (e) {
+    console.warn("Sheet load failed:", e);
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem("merch-prices") || "null"); } catch (_) {}
+    if (saved) {
+      ITEMS = saved.items; DEALS = saved.deals;
+      setStatus("Offline — saved prices from " + new Date(saved.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), true);
+    } else setStatus("Couldn't reach sheet — demo prices", true);
+  }
+  // drop cart lines for items that no longer exist
+  for (const n of Object.keys(cart)) if (!ITEMS.some(i => i.name === n)) delete cart[n];
+  render();
+}
+function setStatus(text, warn) {
+  const s = document.getElementById("status");
+  s.textContent = text; s.className = warn ? "warn" : "";
+}
+
+/* ---------- Pricing ---------- */
+function matches(item, tokens) {
+  return tokens.some(t => t === "all" || t === "everything" ||
+    t === item.name.toLowerCase() || t === item.category.toLowerCase());
+}
+// Every unit in the cart gets the single best deal it qualifies for (deals don't stack).
+function priceCart() {
+  const units = [];
+  for (const it of ITEMS) for (let i = 0; i < (cart[it.name] || 0); i++) units.push({ it, off: 0, deal: null });
+  for (const d of DEALS) {
+    const triggers = Object.entries(cart).find(([n]) => n.toLowerCase() === d.trigger.toLowerCase())?.[1] || 0;
+    if (!triggers) continue;
+    let elig = units.filter(u =>
+      u.it.name.toLowerCase() !== d.trigger.toLowerCase() &&
+      matches(u.it, d.applies.length ? d.applies : ["all"]) &&
+      !matches(u.it, d.except));
+    elig.sort((a, b) => b.it.price - a.it.price);           // discount the priciest first
+    if (d.max) elig = elig.slice(0, d.max * triggers);
+    for (const u of elig) {
+      const off = Math.round(u.it.price * d.pct);
+      if (off > u.off) { u.off = off; u.deal = d.name; }
+    }
+  }
+  const lines = ITEMS.filter(it => cart[it.name]).map(it => {
+    const mine = units.filter(u => u.it === it);
+    const off = mine.reduce((s, u) => s + u.off, 0);
+    const deals = [...new Set(mine.filter(u => u.deal).map(u => u.deal))];
+    const discounted = mine.filter(u => u.deal).length;
+    return { it, qty: mine.length, full: it.price * mine.length, off, deals, discounted };
+  });
+  const savings = {};
+  for (const u of units) if (u.deal) savings[u.deal] = (savings[u.deal] || 0) + u.off;
+  const subtotal = lines.reduce((s, l) => s + l.full, 0);
+  const saved = Object.values(savings).reduce((s, v) => s + v, 0);
+  return { lines, savings, subtotal, total: subtotal - saved };
+}
+
+/* ---------- UI ---------- */
+const money = c => (c < 0 ? "-" : "") + "$" + (Math.abs(c) / 100).toFixed(2).replace(/\.00$/, "");
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function render() {
+  const grid = document.getElementById("items");
+  grid.innerHTML = ITEMS.map((it, i) => `
+    <button class="item ${cart[it.name] ? "in-cart" : ""}" data-i="${i}">
+      <span class="badge">${cart[it.name] || ""}</span>
+      <span class="name">${esc(it.name)}</span>
+      <span class="price">${money(it.price)}</span>
+    </button>`).join("");
+
+  const p = priceCart();
+  document.getElementById("lines").innerHTML = p.lines.length ? p.lines.map(l => `
+    <div class="line">
+      <div class="qty">
+        <button data-minus="${esc(l.it.name)}">−</button><span>${l.qty}</span><button data-plus="${esc(l.it.name)}">+</button>
+      </div>
+      <div class="info">
+        <div class="lname">${esc(l.it.name)}</div>
+        ${l.deals.length ? `<div class="deal">${esc(l.deals.join(", "))}${l.discounted < l.qty ? ` (${l.discounted} of ${l.qty})` : ""}</div>` : ""}
+      </div>
+      <div class="amt">${l.off ? `<span class="was">${money(l.full)}</span>` : ""}${money(l.full - l.off)}</div>
+    </div>`).join("") : `<div class="empty">Tap an item to add it</div>`;
+
+  document.getElementById("totals").innerHTML =
+    (Object.keys(p.savings).length ? `<div class="row"><span>Subtotal</span><span>${money(p.subtotal)}</span></div>` +
+      Object.entries(p.savings).map(([n, v]) => `<div class="row save"><span>${esc(n)}</span><span>−${money(v)}</span></div>`).join("") : "") +
+    `<div class="row total"><span>Total</span><span>${money(p.total)}</span></div>`;
+
+  const count = p.lines.reduce((s, l) => s + l.qty, 0), saved = p.subtotal - p.total;
+  document.getElementById("bar-info").innerHTML = count
+    ? `${count} item${count > 1 ? "s" : ""}${saved ? ` · <b>saved ${money(saved)}</b>` : ""}` : "No items yet";
+  document.getElementById("bar-total").textContent = money(p.total);
+  if (!count) cartEl.classList.remove("open");
+}
+
+const cartEl = document.getElementById("cart");
+const clearBtn = document.getElementById("clear");
+let undoCart = null, undoTimer = null;
+function endUndo() {
+  undoCart = null; clearTimeout(undoTimer);
+  clearBtn.classList.remove("undo"); clearBtn.textContent = "New Order";
+}
+
+function add(name, n) {
+  if (undoCart) endUndo();
+  cart[name] = Math.max(0, (cart[name] || 0) + n);
+  if (!cart[name]) delete cart[name];
+  render();
+}
+
+document.getElementById("items").addEventListener("click", e => {
+  const b = e.target.closest(".item"); if (!b) return;
+  add(ITEMS[b.dataset.i].name, 1);
+  if (navigator.vibrate) navigator.vibrate(12);
+  const nb = document.querySelector(`.item[data-i="${b.dataset.i}"]`);
+  nb.classList.add("flash"); setTimeout(() => nb.classList.remove("flash"), 150);
+});
+document.getElementById("lines").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.plus)  add(b.dataset.plus, 1);
+  if (b.dataset.minus) add(b.dataset.minus, -1);
+});
+// New Order clears right away; the button turns into Undo for a few seconds in case of a mis-tap.
+clearBtn.addEventListener("click", () => {
+  if (undoCart) { cart = undoCart; endUndo(); render(); return; }
+  if (!Object.keys(cart).length) return;
+  undoCart = cart; cart = {}; render();
+  clearBtn.classList.add("undo"); clearBtn.textContent = "↶ Undo clear";
+  undoTimer = setTimeout(endUndo, 4000);
+});
+document.getElementById("bar").addEventListener("click", () => {
+  if (Object.keys(cart).length) cartEl.classList.toggle("open");
+});
+document.getElementById("scrim").addEventListener("click", () => cartEl.classList.remove("open"));
+document.getElementById("reload").addEventListener("click", loadSheet);
+
+render();
+loadSheet();
+</script>
+</body>
+</html>
