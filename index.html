@@ -145,6 +145,7 @@ const DEFAULT_ITEMS = [
 ];
 const DEFAULT_DEALS = [
   { name: "Wings Deal", trigger: "Wings", pct: 0.5, applies: ["all"], except: ["soda", "ice cream"], max: 0 },
+  { name: "Breadsticks BOGO", trigger: "Breadsticks", pct: 0.5, applies: ["breadsticks"], except: [], max: 1 },
 ];
 
 let ITEMS = DEFAULT_ITEMS, DEALS = DEFAULT_DEALS;
@@ -239,15 +240,28 @@ function priceCart() {
   for (const d of DEALS) {
     const triggers = Object.entries(cart).find(([n]) => n.toLowerCase() === d.trigger.toLowerCase())?.[1] || 0;
     if (!triggers) continue;
-    let elig = units.filter(u =>
-      u.it.name.toLowerCase() !== d.trigger.toLowerCase() &&
-      matches(u.it, d.applies.length ? d.applies : ["all"]) &&
-      !matches(u.it, d.except));
+    const trig = d.trigger.toLowerCase();
+    // A deal can discount its own trigger item only when "Applies To" names that item
+    // (e.g. Breadsticks → Breadsticks = buy one, get one). "ALL" or a category never does.
+    const selfOK = d.applies.includes(trig);
+    const elig = units.filter(u => {
+      const self = u.it.name.toLowerCase() === trig;
+      return (self ? selfOK : matches(u.it, d.applies.length ? d.applies : ["all"])) && !matches(u.it, d.except);
+    });
     elig.sort((a, b) => b.it.price - a.it.price);           // discount the priciest first
-    if (d.max) elig = elig.slice(0, d.max * triggers);
+    // Each full-price trigger unlocks up to `max` discounted items (blank = no limit).
+    // A trigger item that gets discounted no longer counts as a trigger.
+    let selfOff = 0, otherOff = 0;
     for (const u of elig) {
+      const self = u.it.name.toLowerCase() === trig;
+      const payers = triggers - selfOff - (self ? 1 : 0);
+      if (payers < 1) continue;
+      if (d.max && selfOff + otherOff + 1 > d.max * payers) continue;
       const off = Math.round(u.it.price * d.pct);
-      if (off > u.off) { u.off = off; u.deal = d.name; }
+      if (off > u.off) {
+        u.off = off; u.deal = d.name;
+        self ? selfOff++ : otherOff++;
+      }
     }
   }
   const lines = ITEMS.filter(it => cart[it.name]).map(it => {
