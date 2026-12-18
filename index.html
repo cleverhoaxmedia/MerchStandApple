@@ -233,36 +233,59 @@ function matches(item, tokens) {
   return tokens.some(t => t === "all" || t === "everything" ||
     t === item.name.toLowerCase() || t === item.category.toLowerCase());
 }
+/* "When They Buy" reading:
+   commas separate choices  → "Beanie, Lip Gloss"   = buy either one
+   + joins a combo          → "Wings + Pizza"       = must buy both
+   parentheses are optional → "(Wings + Pizza), Burger"
+   Each choice can be an item name, a category, or ALL. */
+function parseTrigger(text) {
+  return text.replace(/[()]/g, "").split(",")
+    .map(alt => alt.split("+").map(t => t.trim().toLowerCase()).filter(Boolean))
+    .filter(parts => parts.length);
+}
+// How many times a set of full-price units satisfies the trigger.
+function countSets(alts, payers) {
+  const singles = alts.filter(a => a.length === 1).map(a => a[0]);
+  let sets = payers.filter(u => matches(u.it, singles)).length;
+  for (const combo of alts.filter(a => a.length > 1)) {
+    const need = {};
+    for (const t of combo) need[t] = (need[t] || 0) + 1;      // "Pizza + Pizza" needs two
+    sets += Math.min(...Object.entries(need).map(([t, n]) =>
+      Math.floor(payers.filter(u => matches(u.it, [t])).length / n)));
+  }
+  return sets;
+}
 // Every unit in the cart gets the single best deal it qualifies for (deals don't stack).
 function priceCart() {
   const units = [];
   for (const it of ITEMS) for (let i = 0; i < (cart[it.name] || 0); i++) units.push({ it, off: 0, deal: null });
   for (const d of DEALS) {
-    const triggers = Object.entries(cart).find(([n]) => n.toLowerCase() === d.trigger.toLowerCase())?.[1] || 0;
-    if (!triggers) continue;
-    const trig = d.trigger.toLowerCase();
-    // A deal can discount its own trigger item only when "Applies To" names that item
-    // (e.g. Breadsticks → Breadsticks = buy one, get one). "ALL" or a category never does.
-    const selfOK = d.applies.includes(trig);
-    const elig = units.filter(u => {
-      const self = u.it.name.toLowerCase() === trig;
-      return (self ? selfOK : matches(u.it, d.applies.length ? d.applies : ["all"])) && !matches(u.it, d.except);
-    });
-    elig.sort((a, b) => b.it.price - a.it.price);           // discount the priciest first
-    // Each full-price trigger unlocks up to `max` discounted items (blank = no limit).
-    // A trigger item that gets discounted no longer counts as a trigger.
-    let selfOff = 0, otherOff = 0;
-    for (const u of elig) {
-      const self = u.it.name.toLowerCase() === trig;
-      const payers = triggers - selfOff - (self ? 1 : 0);
-      if (payers < 1) continue;
-      if (d.max && selfOff + otherOff + 1 > d.max * payers) continue;
-      const off = Math.round(u.it.price * d.pct);
-      if (off > u.off) {
-        u.off = off; u.deal = d.name;
-        self ? selfOff++ : otherOff++;
-      }
+    const alts = parseTrigger(d.trigger);
+    const tokens = alts.flat();
+    const applies = d.applies.length ? d.applies : ["all"];
+    const offOf = u => Math.round(u.it.price * d.pct);
+    const byPrice = (a, b) => b.it.price - a.it.price;
+    // A trigger item can also be the discounted item (buy one, get one) when the deal has a
+    // Max Per Trigger, or when Applies To names it. Otherwise it's always paid in full.
+    const canGet = u => matches(u.it, applies) && !matches(u.it, d.except);
+    const isTrig = u => matches(u.it, tokens);
+    const selfOK = u => d.max > 0 || d.applies.includes(u.it.name.toLowerCase());
+    const fixed = units.filter(u => isTrig(u) && !(canGet(u) && selfOK(u)));   // always full price
+    const flex  = units.filter(u => isTrig(u) && canGet(u) && selfOK(u)).sort(byPrice);
+    const others = units.filter(u => !isTrig(u) && canGet(u));
+    // Try paying full price for the k priciest flex items; keep the split that saves the most.
+    let best = null;
+    for (let k = 0; k <= flex.length; k++) {
+      const sets = countSets(alts, fixed.concat(flex.slice(0, k)));
+      if (!sets) continue;
+      const pool = flex.slice(k).concat(others)
+        .map(u => ({ u, gain: offOf(u) - u.off })).filter(x => x.gain > 0)
+        .sort((a, b) => b.gain - a.gain || byPrice(a.u, b.u));
+      const got = d.max ? pool.slice(0, d.max * sets) : pool;
+      const saved = got.reduce((s, x) => s + x.gain, 0);
+      if (!best || saved > best.saved) best = { saved, got };
     }
+    if (best) for (const { u } of best.got) { u.off = offOf(u); u.deal = d.name; }
   }
   const lines = ITEMS.filter(it => cart[it.name]).map(it => {
     const mine = units.filter(u => u.it === it);
