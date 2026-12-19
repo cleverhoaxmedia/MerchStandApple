@@ -177,7 +177,8 @@ function parseCSV(text) {
              .map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || "").trim()])));
 }
 const col  = (row, ...names) => { for (const n of names) if (row[n] !== undefined) return row[n]; return ""; };
-const isOn = v => !/^(no|n|false|off|0|hide)$/i.test(v.trim());
+// Show / On columns: only a Yes (or a ticked checkbox) turns it on; blank means off.
+const isOn = v => /^(yes|y|true|on|x|1|✓|✔)$/i.test(v.trim());
 const list = v => v.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
 const cents = v => Math.round(parseFloat(String(v).replace(/[^0-9.\-]/g, "")) * 100) || 0;
 function pct(v) {
@@ -265,13 +266,12 @@ function priceCart() {
     const applies = d.applies.length ? d.applies : ["all"];
     const offOf = u => Math.round(u.it.price * d.pct);
     const byPrice = (a, b) => b.it.price - a.it.price;
-    // A trigger item can also be the discounted item (buy one, get one) when the deal has a
-    // Max Per Trigger, or when Applies To names it. Otherwise it's always paid in full.
+    // A trigger item can also be a discounted item, as long as at least one trigger is paid
+    // in full. Blank Max Per Trigger = no limit: one full-price trigger discounts all the rest.
     const canGet = u => matches(u.it, applies) && !matches(u.it, d.except);
     const isTrig = u => matches(u.it, tokens);
-    const selfOK = u => d.max > 0 || d.applies.includes(u.it.name.toLowerCase());
-    const fixed = units.filter(u => isTrig(u) && !(canGet(u) && selfOK(u)));   // always full price
-    const flex  = units.filter(u => isTrig(u) && canGet(u) && selfOK(u)).sort(byPrice);
+    const fixed = units.filter(u => isTrig(u) && !canGet(u));   // always full price
+    const flex  = units.filter(u => isTrig(u) && canGet(u)).sort(byPrice);
     const others = units.filter(u => !isTrig(u) && canGet(u));
     // Try paying full price for the k priciest flex items; keep the split that saves the most.
     let best = null;
