@@ -9,7 +9,7 @@
 <title>Merch Stand</title>
 <style>
   :root {
-    --bg: #14161a; --panel: #1e2127; --tile: #2a2e36; --tile-hi: #353a44;
+    --bg: #14161a; --panel: #1e2127; --tile: #2a2e36; --tile-alt: #333a48; --tile-hi: #3d4452;
     --text: #f2f2f2; --dim: #9aa0aa; --accent: #ffcc33; --good: #4cd17a; --bad: #ff6b6b;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -33,13 +33,29 @@
     min-height: 110px; padding: 14px; text-align: left; cursor: pointer; user-select: none;
     display: flex; flex-direction: column; justify-content: space-between; transition: transform .08s, background .15s; }
   .item:active { transform: scale(.96); background: var(--tile-hi); }
-  .item .name { font-size: 20px; font-weight: 700; line-height: 1.15; }
-  .item .price { font-size: 18px; color: var(--accent); font-weight: 600; }
+  .item .name { font-size: 23px; font-weight: 700; line-height: 1.12; }
+  .item .name, .item .price { position: relative; z-index: 1; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  /* Symbol column: big, faint picture behind the text */
+  .item .sym { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 84px; line-height: 1; opacity: .25; pointer-events: none; overflow: hidden; border-radius: 14px; }
+  .item .price { font-size: 21px; color: var(--accent); font-weight: 700; }
   .item .badge { position: absolute; top: -6px; right: -6px; background: var(--accent); color: #000;
     font-weight: 800; font-size: 16px; min-width: 30px; height: 30px; border-radius: 15px;
     display: none; align-items: center; justify-content: center; padding: 0 8px; }
   .item.in-cart .badge { display: flex; }
   .item.flash { background: var(--tile-hi); }
+  /* Checkerboard: every other tile a touch lighter/bluer so rows are easier to track */
+  .item.alt { background: var(--tile-alt); }
+  /* Tap-to-remove: right quarter of an item that's in the order */
+  .item .minus { display: none; position: absolute; right: 0; top: 0; bottom: 0; width: 25%;
+    border-radius: 0 14px 14px 0; background: rgba(255, 80, 80, .26); border-left: 2px solid rgba(255, 90, 90, .55);
+    align-items: center; justify-content: center; font-size: 30px; font-weight: 800; color: #ffb3b3; }
+  .item.in-cart .minus { display: flex; }
+  .item .minus { z-index: 2; }
+  .item .badge { z-index: 3; }
+  .item.in-cart { padding-right: calc(25% + 10px); }
+  .item .minus:active { background: rgba(255, 80, 80, .5); }
+  .item.flash-out { background: #4a2a2e; }
 
   #cart { width: 340px; background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
   #lines { flex: 1; overflow-y: auto; padding: 10px 14px; }
@@ -81,8 +97,9 @@
     main { display: block; overflow: hidden; }
     #items { height: 100%; grid-template-columns: repeat(2, 1fr); gap: 10px;
       padding: 10px 10px calc(150px + env(safe-area-inset-bottom)); }
-    .item { min-height: 100px; padding: 12px; }
-    .item .name { font-size: 19px; }
+    .item { min-height: 108px; padding: 12px; }
+    .item .name { font-size: 22px; }
+    .item .price { font-size: 21px; }
     #cart { position: fixed; left: 0; right: 0; bottom: 0; width: auto; z-index: 5; max-height: 85dvh;
       border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgba(0,0,0,.55);
       padding-bottom: env(safe-area-inset-bottom); }
@@ -196,7 +213,7 @@ async function loadSheet() {
     if (!iRes.ok) throw new Error("Items tab " + iRes.status);
     const items = parseCSV(await iRes.text())
       .filter(r => col(r, "item") && isOn(col(r, "show")))
-      .map(r => ({ name: col(r, "item"), price: cents(col(r, "price")), category: col(r, "category") }));
+      .map(r => ({ name: col(r, "item"), price: cents(col(r, "price")), category: col(r, "category"), symbol: col(r, "symbol") }));
     if (!items.length) throw new Error("no items found");
     const deals = dRes.ok ? parseCSV(await dRes.text())
       .filter(r => col(r, "when they buy") && isOn(col(r, "on")))
@@ -230,9 +247,12 @@ function setStatus(text, warn) {
 }
 
 /* ---------- Pricing ---------- */
+// Names are compared on letters and numbers only, so emoji, spaces, dashes and
+// capitals don't matter: "👕T-shirt" matches "T-shirt", "Card Fee" matches "CardFee".
+const norm = t => String(t).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 function matches(item, tokens) {
-  return tokens.some(t => t === "all" || t === "everything" ||
-    t === item.name.toLowerCase() || t === item.category.toLowerCase());
+  const n = norm(item.name), c = norm(item.category);
+  return tokens.some(t => { t = norm(t); return t === "all" || t === "everything" || (t && (t === n || t === c)); });
 }
 /* "When They Buy" reading:
    commas separate choices  → "Beanie, Lip Gloss"   = buy either one
@@ -309,10 +329,13 @@ function render() {
   const grid = document.getElementById("items");
   grid.innerHTML = ITEMS.map((it, i) => `
     <button class="item ${cart[it.name] ? "in-cart" : ""}" data-i="${i}">
+      <span class="minus" aria-label="Remove one">−</span>
       <span class="badge">${cart[it.name] || ""}</span>
+      ${it.symbol ? `<span class="sym" aria-hidden="true">${esc(it.symbol)}</span>` : ""}
       <span class="name">${esc(it.name)}</span>
       <span class="price">${money(it.price)}</span>
     </button>`).join("");
+  checker();
 
   const p = priceCart();
   document.getElementById("lines").innerHTML = p.lines.length ? p.lines.map(l => `
@@ -354,12 +377,23 @@ function add(name, n) {
   render();
 }
 
+// Checkerboard works for any number of columns (2 on phones, more on tablets).
+function checker() {
+  const grid = document.getElementById("items");
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length || 1;
+  grid.querySelectorAll(".item").forEach((el, i) =>
+    el.classList.toggle("alt", (Math.floor(i / cols) + (i % cols)) % 2 === 1));
+}
+window.addEventListener("resize", checker);
+
 document.getElementById("items").addEventListener("click", e => {
   const b = e.target.closest(".item"); if (!b) return;
-  add(ITEMS[b.dataset.i].name, 1);
-  if (navigator.vibrate) navigator.vibrate(12);
+  const removing = !!e.target.closest(".minus");
+  add(ITEMS[b.dataset.i].name, removing ? -1 : 1);
+  if (navigator.vibrate) navigator.vibrate(removing ? [10, 40, 10] : 12);
   const nb = document.querySelector(`.item[data-i="${b.dataset.i}"]`);
-  nb.classList.add("flash"); setTimeout(() => nb.classList.remove("flash"), 150);
+  const cls = removing ? "flash-out" : "flash";
+  nb.classList.add(cls); setTimeout(() => nb.classList.remove(cls), 150);
 });
 document.getElementById("lines").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
